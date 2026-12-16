@@ -198,11 +198,12 @@ SHIELDER_ADD: dict[str, int] = {
     "columbina": 1,
 }
 
-# Known self-sustain characters that should NOT count as team healers/shielders.
+# Self-sustain and exploration effects do not provide combat support.
 # Some of these are already filtered by the clause-level team-marker check, but
 # we list them here defensively — if the regexes are loosened in the future,
 # this set still prevents false positives.
 HEALER_EXCLUDE: set[str] = {
+    "anastasya",  # P4 only heals outside combat in Snezhnaya.
     "hu_tao",  # Q self-heals only
     "gaming",  # Q self-heals only
     "clorinde",  # E bond-of-life self-heal
@@ -257,6 +258,20 @@ HEAL_ACTION: dict[str, str] = {
 
 def strip_html(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s)
+
+
+def detect_enlightened_aspects(char_data: dict) -> list[str]:
+    aspects = []
+    for passive in char_data.get("passives", []):
+        if not strip_html(passive.get("name", "")).startswith("启玄"):
+            continue
+        # Only the unlock clause declares the owner's traits. Later Accord
+        # clauses can mention other characters with the opposite trait.
+        unlock = strip_html(passive.get("descHtml", "")).split("。")[0]
+        for label, aspect in (("显阳", "RadiantYang"), ("洞阴", "ProfoundYin")):
+            if label in unlock and aspect not in aspects:
+                aspects.append(aspect)
+    return aspects
 
 
 def detail_kv(detail) -> tuple[str, str] | None:
@@ -530,6 +545,7 @@ def main():
                 "c3Talent": c3_talent,
                 "c5Talent": c5_talent,
                 "faction": faction,
+                "enlightenedAspects": detect_enlightened_aspects(char_data),
                 "healAction": heal_action,
             }
         )
@@ -557,8 +573,12 @@ def main():
             sup_items = ", ".join(f'"{k}"' for k in c["supStat"])
             sup_str = f" supStat: [{sup_items}],"
         f_str = f', faction: "{c["faction"]}"' if c["faction"] is not None else ""
+        aspects_str = ""
+        if c["enlightenedAspects"]:
+            values = ", ".join(f'"{aspect}"' for aspect in c["enlightenedAspects"])
+            aspects_str = f", enlightenedAspects: [{values}]"
         lines.append(
-            f'  {k}: {{ energy: {e},{sb_str}{h_str}{s_str}{ha_str}{sup_str} c3Talent: "{c["c3Talent"]}", c5Talent: "{c["c5Talent"]}"{f_str} }},'  # noqa: E501
+            f'  {k}: {{ energy: {e},{sb_str}{h_str}{s_str}{ha_str}{sup_str} c3Talent: "{c["c3Talent"]}", c5Talent: "{c["c5Talent"]}"{f_str}{aspects_str} }},'  # noqa: E501
         )
     lines.append("};")
     lines.append("")

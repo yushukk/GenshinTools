@@ -140,6 +140,13 @@ function expandReadKeys(keys: Set<StatKey>): ReadonlySet<StatKey> {
   return expanded;
 }
 
+/** Field markers come from the team setup and are constant during optimization. */
+function hasFieldMarker(value: number | Expr): boolean {
+  return typeof value === "number"
+    ? value > 0
+    : value.tag === "const" && value.value > 0;
+}
+
 export abstract class DamageFormula {
   constructor(
     readonly talentMultiplier: number,
@@ -254,13 +261,19 @@ export abstract class DamageFormula {
     return 1 + Math.max(0, Math.min(cr, 1.0)) * cd;
   }
 
+  private polestarBonus(
+    stats: StatSheet | ExprStatSheet,
+    ctx?: CalcContext
+  ): number {
+    if (!ctx || !hasFieldMarker(stats.get("polestarField", this.tag))) return 0;
+    return resolvePolestarElementDmgBonus(
+      ctx,
+      hasFieldMarker(stats.get("polestarExtraStack", this.tag))
+    );
+  }
+
   protected computeDmgBonusMult(stats: StatSheet, ctx?: CalcContext): number {
-    // dmg% includes generic, ability-scoped, and element-scoped entries (element keys normalized in StatSheet)
-    const polestarBonus =
-      ctx && stats.get("polestarField", this.tag) > 0
-        ? resolvePolestarElementDmgBonus(ctx)
-        : 0;
-    return 1 + stats.get("dmg%", this.tag) + polestarBonus;
+    return 1 + stats.get("dmg%", this.tag) + this.polestarBonus(stats, ctx);
   }
 
   /**
@@ -326,16 +339,25 @@ export abstract class DamageFormula {
       if (effectiveRes <= 0.75) return E.const(1 - effectiveRes);
       return E.const(1 / (1 + 4 * effectiveRes));
     }
-    // Variable case (rare): build piecewise with min/max
-    // effectiveRes = enemyRes - resReduction
+    // HP-scaled resistance reduction can cross every resistance branch as
+    // artifacts change. Keep the same three-way curve as numeric evaluation.
     const effRes = E.add(
       E.const(ctx.enemyRes),
       E.mul(E.const(-1), resReduction)
     );
-    // Use the middle branch (1 - effectiveRes) as the most common case
-    // This is a simplification; for full piecewise we'd need conditional nodes.
-    // In practice, resReduction is always constant.
-    return simplify(E.add(E.const(1), E.mul(E.const(-1), effRes)));
+    const lowOrMiddle = E.add(
+      E.const(1),
+      E.mul(E.const(-1), effRes),
+      E.mul(E.const(0.5), E.min(effRes, E.const(0)))
+    );
+    // Below 75%, this reciprocal is pinned to 0.25 and cannot win the max.
+    // Above 75%, it exceeds the linear branch. Clamping the denominator also
+    // prevents singularities while evaluating negative resistance.
+    const high = E.div(
+      E.const(1),
+      E.add(E.const(1), E.mul(E.const(4), E.max(effRes, E.const(0.75))))
+    );
+    return simplify(E.max(lowOrMiddle, high));
   }
 
   protected computeCritMultExpr(stats: ExprStatSheet, _ctx: CalcContext): Expr {
@@ -358,13 +380,11 @@ export abstract class DamageFormula {
     stats: ExprStatSheet,
     ctx?: CalcContext
   ): Expr {
-    const polestarMarker = stats.get("polestarField", this.tag);
-    const polestarBonus =
-      ctx && polestarMarker.tag === "const" && polestarMarker.value > 0
-        ? resolvePolestarElementDmgBonus(ctx)
-        : 0;
     return simplify(
-      E.add(E.const(1 + polestarBonus), stats.get("dmg%", this.tag))
+      E.add(
+        E.const(1 + this.polestarBonus(stats, ctx)),
+        stats.get("dmg%", this.tag)
+      )
     );
   }
 
@@ -428,6 +448,7 @@ export class DirectFormula extends DamageFormula {
       ...this.baseScalingKeys(),
       "dmg%",
       "polestarField",
+      "polestarExtraStack",
       ...BASE_DMG_KEYS,
       ...CRIT_KEYS,
       ...DEF_KEYS,
@@ -614,6 +635,7 @@ export class CatalyzeFormula extends DamageFormula {
       ...REACTION_KEYS,
       "dmg%",
       "polestarField",
+      "polestarExtraStack",
       ...BASE_DMG_KEYS,
       ...CRIT_KEYS,
       ...DEF_KEYS,
@@ -1372,9 +1394,23 @@ export class StellarFormula extends DamageFormula {
  * attach-count coefficient; direct Stellar Swirl has a fixed 1.0 coefficient.
  */
 export class StellarDirectFormula extends DamageFormula {
+  private directCoeff(
+    stats: StatSheet | ExprStatSheet,
+    ctx: CalcContext
+  ): number {
+    if (this.tag.reaction !== "stellarConduct") return 1;
+    return resolveStellarDirectCoeff(
+      ctx,
+      hasFieldMarker(stats.get("polestarExtraStack", this.tag))
+    );
+  }
+
   override getReadKeys(): ReadonlySet<StatKey> {
     return new Set<StatKey>([
       ...this.baseScalingKeys(),
+      ...(this.tag.reaction === "stellarConduct"
+        ? ["polestarExtraStack" as const]
+        : []),
       ...REACTION_KEYS,
       ...BASE_DMG_KEYS,
       "reactionBaseDmg%",
@@ -1410,10 +1446,7 @@ export class StellarDirectFormula extends DamageFormula {
         )
       );
     }
-    const directCoeff =
-      this.tag.reaction === "stellarConduct"
-        ? resolveStellarDirectCoeff(ctx)
-        : 1;
+    const directCoeff = this.directCoeff(stats, ctx);
 
     const em = stats.get("em", this.tag);
     const emBonus = E.div(E.mul(E.const(6), em), E.add(E.const(2000), em));
@@ -1445,10 +1478,7 @@ export class StellarDirectFormula extends DamageFormula {
       scalingDmg +=
         stats.get(this.extraTerm.key, this.tag) * this.extraTerm.multiplier;
     }
-    const directCoeff =
-      this.tag.reaction === "stellarConduct"
-        ? resolveStellarDirectCoeff(ctx)
-        : 1;
+    const directCoeff = this.directCoeff(stats, ctx);
 
     const em = stats.get("em", this.tag);
     const { emCoeff, emDenom } = EM_BONUS.lunar;
@@ -1474,10 +1504,7 @@ export class StellarDirectFormula extends DamageFormula {
   display(stats: StatSheet, charLevel: number, ctx: CalcContext): DisplayPart {
     const { keys, multi } = this.getScalingInfo();
     const attachHits = resolveStellarAttachHits(ctx);
-    const directCoeff =
-      this.tag.reaction === "stellarConduct"
-        ? resolveStellarDirectCoeff(ctx)
-        : 1;
+    const directCoeff = this.directCoeff(stats, ctx);
 
     const em = stats.get("em", this.tag);
     const { emCoeff, emDenom } = EM_BONUS.lunar;
