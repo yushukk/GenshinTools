@@ -29,22 +29,14 @@ import {
 import { useMediaQuery } from "@/components/ui/useMediaQuery";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { ArtifactScoreResult } from "@/domain/build/artifact/scoring/artifactScore";
-import { StatSheet } from "@/domain/combat/damage/core/statSheet";
-import { HALF_SET_STATS } from "@/domain/combat/damage/impl/artifact2pc";
-import { allSlots, type Slot, type StatKey, type Tier } from "@/domain/enums";
+import { allSlots, type Slot, type Tier } from "@/domain/enums";
 import type { OptimizedBuild } from "@/domain/game-account/buildOptimizer";
 import type { ScoreUpAction } from "@/domain/game-account/scoreUpEngine";
-import type { ArtifactData, CharacterData, StatEntry } from "@/domain/models";
-import {
-  artifactIdToHalfSetId,
-  charactersById,
-} from "@/domain/reference/catalog";
-import {
-  resolveCharacterStats,
-  resolveWeaponStats,
-} from "@/domain/reference/stats";
-import { fmtStat } from "@/domain/team/displayFormatter";
+import type { ArtifactData, CharacterData } from "@/domain/models";
+import { charactersById } from "@/domain/reference/catalog";
 import { cn } from "@/lib/utils";
+import { EquipmentStatTable } from "./EquipmentStatTable";
+import { GearReservationButton } from "./GearReservationButton";
 import { ScoreUpActionCard } from "./ScoreUpActionCard";
 
 interface ScoreUpCardProps {
@@ -59,27 +51,6 @@ interface ScoreUpCardProps {
 }
 
 type DetailView = "swap" | "upgrade";
-
-const STAT_ROWS: StatKey[] = [
-  "hp",
-  "atk",
-  "def",
-  "em",
-  "er",
-  "cr",
-  "cd",
-  "pyro%",
-  "hydro%",
-  "anemo%",
-  "electro%",
-  "dendro%",
-  "cryo%",
-  "geo%",
-  "phys%",
-  "heal%",
-];
-
-const SCALED_STAT_KEYS = new Set(["atk", "hp", "def"]);
 
 function getCompactEnglishCharacterName(
   name: string,
@@ -108,7 +79,7 @@ function resolveBuildArtifact(
 function ArtifactStrip({
   artifacts,
   beforeArtifacts,
-  t,
+  actions,
   compact,
   changedSlots,
   changeLabel,
@@ -117,13 +88,14 @@ function ArtifactStrip({
 }: {
   artifacts: Partial<Record<Slot, ArtifactData | null>>;
   beforeArtifacts?: Partial<Record<Slot, ArtifactData | null>>;
-  t: ReturnType<typeof useLanguage>["t"];
+  actions: ScoreUpAction[];
   compact: boolean;
   changedSlots?: ReadonlySet<Slot>;
   changeLabel?: string;
   keepLabel?: string;
   emptyMode?: "blank" | "placeholder";
 }) {
+  const { t, language } = useLanguage();
   const showChangeLabels = !!changedSlots && !!changeLabel && !!keepLabel;
 
   return (
@@ -132,6 +104,18 @@ function ArtifactStrip({
         const art = artifacts[slot] ?? null;
         const beforeArt = beforeArtifacts?.[slot] ?? null;
         const isChanged = changedSlots?.has(slot) ?? false;
+        const action =
+          isChanged && art
+            ? actions.find(
+                (a) => a.slot === slot && a.sourceArtifactId === art.id
+              )
+            : undefined;
+        const donor = action?.donorCharacterId;
+        const source = donor
+          ? t.format("accountData.insights.fromCharacter", t.character(donor))
+          : action
+            ? t.ui("accountData.insights.fromInventory")
+            : null;
         const tile = (
           <div
             className={cn(
@@ -181,6 +165,16 @@ function ArtifactStrip({
                 )}
               </div>
             )}
+            {source && (
+              <span
+                title={source}
+                className="mt-1 max-w-full text-center text-[11px] leading-tight text-foreground [overflow-wrap:anywhere]"
+              >
+                {donor
+                  ? getCompactEnglishCharacterName(t.character(donor), language)
+                  : t.ui("accountData.inventory")}
+              </span>
+            )}
           </div>
         );
 
@@ -193,7 +187,9 @@ function ArtifactStrip({
               afterArtifact={art}
               slot={slot}
               currentLabel={t.ui("accountData.current")}
-              upgradeLabel={t.ui("accountData.insights.bestAllocation")}
+              upgradeLabel={
+                source ?? t.ui("accountData.insights.bestAllocation")
+              }
             >
               {tile}
             </ArtifactComparisonHoverCard>
@@ -265,145 +261,6 @@ function AllocationStatusMessage({
         </p>
       </div>
     </div>
-  );
-}
-
-function buildIdleStatSheet(
-  artifacts: Partial<Record<Slot, ArtifactData | null>>,
-  charId: string,
-  charLevel: number,
-  weapon: CharacterData["weapon"]
-): StatSheet {
-  const baseEntries: StatEntry[] = [];
-
-  try {
-    baseEntries.push(...resolveCharacterStats(charId, charLevel));
-  } catch {}
-
-  if (weapon) {
-    try {
-      baseEntries.push(...resolveWeaponStats(weapon.key));
-    } catch {}
-  }
-
-  const halfSetCounts = new Map<string, number>();
-  for (const slot of allSlots) {
-    const art = artifacts[slot];
-    if (art) {
-      const halfSetId = artifactIdToHalfSetId[art.setKey];
-      if (halfSetId)
-        halfSetCounts.set(halfSetId, (halfSetCounts.get(halfSetId) ?? 0) + 1);
-    }
-  }
-  for (const [halfSetId, count] of halfSetCounts) {
-    if (count >= 2) {
-      const stats = HALF_SET_STATS[halfSetId];
-      if (stats) baseEntries.push(...stats);
-    }
-  }
-
-  return new StatSheet(baseEntries).merge(
-    StatSheet.fromArtifacts(allSlots.map((s) => artifacts[s]))
-  );
-}
-
-function buildStatRows(
-  beforeArtifacts: Partial<Record<Slot, ArtifactData | null>>,
-  afterArtifacts: Partial<Record<Slot, ArtifactData | null>>,
-  charId: string,
-  charLevel: number,
-  weapon: CharacterData["weapon"]
-) {
-  const before = buildIdleStatSheet(beforeArtifacts, charId, charLevel, weapon);
-  const after = buildIdleStatSheet(afterArtifacts, charId, charLevel, weapon);
-  return STAT_ROWS.map((key) => {
-    const beforeValue = SCALED_STAT_KEYS.has(key)
-      ? before.get(key, null)
-      : before.getRaw(key);
-    const afterValue = SCALED_STAT_KEYS.has(key)
-      ? after.get(key, null)
-      : after.getRaw(key);
-    return { key, beforeValue, afterValue, diff: afterValue - beforeValue };
-  }).filter(
-    (row) =>
-      Math.abs(row.beforeValue) > 0.000001 ||
-      Math.abs(row.afterValue) > 0.000001
-  );
-}
-
-function AllocationStatTable({
-  rows,
-  t,
-  singleColumn = false,
-}: {
-  rows: ReturnType<typeof buildStatRows>;
-  t: ReturnType<typeof useLanguage>["t"];
-  singleColumn?: boolean;
-}) {
-  return (
-    <table className="w-full border-collapse text-xs xl:text-sm">
-      <thead>
-        <tr className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-          <th className="text-left font-bold py-1 pr-2 whitespace-nowrap">
-            {t.ui("teamComp.stats")}
-          </th>
-          {singleColumn ? (
-            <th className="text-right font-bold py-1 px-1 whitespace-nowrap">
-              {t.ui("accountData.insights.statValue")}
-            </th>
-          ) : (
-            <>
-              <th className="text-right font-bold py-1 px-1 whitespace-nowrap">
-                {t.ui("accountData.current")}
-              </th>
-              <th className="text-right font-bold py-1 px-1 whitespace-nowrap">
-                {t.ui("accountData.upgrade")}
-              </th>
-              <th className="text-right font-bold py-1 pl-1 whitespace-nowrap">
-                {t.ui("teamComp.gain")}
-              </th>
-            </>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr
-            key={row.key}
-            className="cursor-default hover:bg-white/5 transition-colors"
-          >
-            <td className="py-1 pr-2 whitespace-nowrap">{t.stat(row.key)}</td>
-            {singleColumn ? (
-              <td className="py-1 px-1 text-right font-mono font-medium whitespace-nowrap text-foreground">
-                {fmtStat(row.key, row.beforeValue)}
-              </td>
-            ) : (
-              <>
-                <td className="py-1 px-1 text-right font-mono font-medium whitespace-nowrap text-muted-foreground">
-                  {fmtStat(row.key, row.beforeValue)}
-                </td>
-                <td className="py-1 px-1 text-right font-mono font-medium whitespace-nowrap text-foreground">
-                  {fmtStat(row.key, row.afterValue)}
-                </td>
-                <td
-                  className={cn(
-                    "py-1 pl-1 text-right font-mono font-semibold whitespace-nowrap",
-                    row.diff > 0
-                      ? "text-emerald-400"
-                      : row.diff < 0
-                        ? "text-rose-400"
-                        : "text-muted-foreground"
-                  )}
-                >
-                  {row.diff > 0 ? "+" : ""}
-                  {fmtStat(row.key, row.diff)}
-                </td>
-              </>
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
@@ -497,17 +354,6 @@ function ScoreUpCardComponent({
     }
     return slots;
   }, [allocatedBuild, currentArtifacts, allocationArtifacts]);
-  const statRows = useMemo(
-    () =>
-      buildStatRows(
-        currentArtifacts,
-        allocationArtifacts,
-        char.key,
-        char.level,
-        char.weapon
-      ),
-    [currentArtifacts, allocationArtifacts, char.key, char.level, char.weapon]
-  );
   const normalizedAllocationScore =
     allocatedBuild && score
       ? Math.round(allocatedBuild.finalScore * score.normalized.normalizer)
@@ -605,6 +451,9 @@ function ScoreUpCardComponent({
         {/* ScoreUp */}
         {tier !== "Pool" && (
           <CardContent className="p-0 flex-1 flex flex-col">
+            <div className="flex justify-end px-1">
+              <GearReservationButton char={char} />
+            </div>
             {resolvedAllocationStatus !== "allocated" && (
               <AllocationStatusMessage
                 status={resolvedAllocationStatus}
@@ -655,8 +504,8 @@ function ScoreUpCardComponent({
                 </div>
                 <ArtifactStrip
                   artifacts={allocationArtifacts}
+                  actions={allocationRecs}
                   beforeArtifacts={currentArtifacts}
-                  t={t}
                   compact={isCompact}
                   changedSlots={changedSlots}
                   changeLabel={t.ui("accountData.insights.swap")}
@@ -714,10 +563,11 @@ function ScoreUpCardComponent({
                     </span>
                   </div>
                 )}
-                <AllocationStatTable
-                  rows={statRows}
-                  t={t}
-                  singleColumn={allocationRecs.length === 0}
+                <EquipmentStatTable
+                  char={char}
+                  proposed={
+                    allocationRecs.length ? allocationArtifacts : undefined
+                  }
                 />
               </div>
             )}
