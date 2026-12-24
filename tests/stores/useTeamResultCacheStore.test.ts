@@ -1,6 +1,54 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { migrateTeamResultCacheStore } from "@/stores/migration/teamResultCache";
 import { useTeamResultCacheStore } from "@/stores/useTeamResultCacheStore";
+
+describe("team result cache storage", () => {
+  it("keeps comparisons in memory and removes only the stale cache on quota failure", () => {
+    const store = useTeamResultCacheStore.getState();
+    store.clearAll();
+    localStorage.setItem("team-builder-storage", "saved teams");
+    localStorage.setItem("genshin-account-storage", "saved accounts");
+    const write = vi
+      .spyOn(localStorage, "setItem")
+      .mockImplementationOnce(() => {
+        throw new DOMException("Storage full", "QuotaExceededError");
+      });
+    try {
+      const result = {
+        mode: "weapon",
+        timestamp: 1,
+        perCharacter: {},
+      } as const;
+      store.setChoiceResult("team", "weapon", result, "current");
+      expect(store.getForTeam("team")?.weaponChoiceResult).toEqual(result);
+      expect(localStorage.getItem("team-result-cache")).toBeNull();
+      expect(localStorage.getItem("team-builder-storage")).toBe("saved teams");
+      expect(localStorage.getItem("genshin-account-storage")).toBe(
+        "saved accounts"
+      );
+    } finally {
+      write.mockRestore();
+      localStorage.removeItem("team-builder-storage");
+      localStorage.removeItem("genshin-account-storage");
+      store.clearAll();
+    }
+  });
+
+  it("does not suppress other storage errors", () => {
+    const write = vi
+      .spyOn(localStorage, "setItem")
+      .mockImplementationOnce(() => {
+        throw new DOMException("Access denied", "SecurityError");
+      });
+    try {
+      expect(() => useTeamResultCacheStore.getState().clearAll()).toThrow(
+        "Access denied"
+      );
+    } finally {
+      write.mockRestore();
+    }
+  });
+});
 
 describe("migrateTeamResultCacheStore", () => {
   it("clears pre-v3 results after formula entry units or branches change", () => {
@@ -62,7 +110,7 @@ describe("migrateTeamResultCacheStore", () => {
     expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
     expect(
       JSON.parse(window.localStorage.getItem("team-result-cache")!).version
-    ).toBe(12);
+    ).toBe(13);
     window.localStorage.removeItem("team-result-cache");
   });
 
@@ -96,7 +144,7 @@ describe("migrateTeamResultCacheStore", () => {
     await useTeamResultCacheStore.persist.rehydrate();
     expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
     expect(JSON.parse(localStorage.getItem("team-result-cache")!).version).toBe(
-      12
+      13
     );
     localStorage.removeItem("team-result-cache");
   });
@@ -139,12 +187,36 @@ describe("migrateTeamResultCacheStore", () => {
     await useTeamResultCacheStore.persist.rehydrate();
     expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
     expect(JSON.parse(localStorage.getItem("team-result-cache")!).version).toBe(
-      12
+      13
     );
     localStorage.removeItem("team-result-cache");
   });
 
-  it("preserves current v12 results", () => {
+  it("invalidates v12 rankings computed before the 7.3.51 preview changes", async () => {
+    localStorage.setItem(
+      "team-result-cache",
+      JSON.stringify({
+        version: 12,
+        state: {
+          resultsByTeamId: {
+            xiao: {
+              weaponChoiceResult: {
+                mode: "weapon",
+                timestamp: 1,
+                perCharacter: {},
+              },
+              weaponChoiceInputKey: "unchanged-setup",
+            },
+          },
+        },
+      })
+    );
+    await useTeamResultCacheStore.persist.rehydrate();
+    expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
+    localStorage.removeItem("team-result-cache");
+  });
+
+  it("preserves current v13 results", () => {
     const resultsByTeamId = {
       "team-1": {
         weaponChoiceResult: { mode: "weapon", timestamp: 1, perCharacter: {} },
@@ -152,7 +224,7 @@ describe("migrateTeamResultCacheStore", () => {
       },
     };
     expect(
-      migrateTeamResultCacheStore({ resultsByTeamId }, 12).resultsByTeamId
+      migrateTeamResultCacheStore({ resultsByTeamId }, 13).resultsByTeamId
     ).toBe(resultsByTeamId);
   });
 
@@ -178,7 +250,7 @@ describe("migrateTeamResultCacheStore", () => {
     await useTeamResultCacheStore.persist.rehydrate();
     expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
     expect(JSON.parse(localStorage.getItem("team-result-cache")!).version).toBe(
-      12
+      13
     );
     localStorage.removeItem("team-result-cache");
   });
@@ -187,7 +259,7 @@ describe("migrateTeamResultCacheStore", () => {
     localStorage.setItem(
       "team-result-cache",
       JSON.stringify({
-        version: 12,
+        version: 13,
         state: {
           resultsByTeamId: {
             team: {
@@ -288,7 +360,7 @@ describe("migrateTeamResultCacheStore", () => {
     await useTeamResultCacheStore.persist.rehydrate();
     expect(useTeamResultCacheStore.getState().resultsByTeamId).toEqual({});
     expect(JSON.parse(localStorage.getItem("team-result-cache")!).version).toBe(
-      12
+      13
     );
     localStorage.removeItem("team-result-cache");
   });

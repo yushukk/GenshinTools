@@ -1763,6 +1763,10 @@ export const i18nUiData = {
     selectTeam: { en: "Select a team", zh: "选择队伍" },
     switchTeam: { en: "Switch team", zh: "切换队伍" },
     modeInvestment: { en: "Investment", zh: "补金" },
+    resultsMemoryOnly: {
+      en: "Browser storage is full. You can view the results now, but you’ll need to recalculate after refreshing.",
+      zh: "浏览器存储空间不足，当前结果仍可查看，刷新后需重新计算。",
+    },
     modeEnergy: { en: "Energy", zh: "充能" },
     investmentAddChange: {
       en: "+ Add constellation change",
@@ -3492,6 +3496,10 @@ export const i18nUiData = {
     snapshotAvailable: {
       en: "Scanner data available",
       zh: "扫描器数据可用",
+    },
+    syncSkipped: {
+      en: "The account data or scanner job changed. Check the original account and import its latest artifacts again.",
+      zh: "账号数据或扫描任务已变更。请核对原账号，重新导入最新的圣遗物数据。",
     },
     snapshotDiff: {
       en: "Scanner: {0} artifacts ({1} locked) — Local: {2} artifacts ({3} locked)",
