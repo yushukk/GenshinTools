@@ -6,8 +6,8 @@ export const i18nUiData = {
     lastSyncMinutes: { en: "Last sync: {0}m ago", zh: "上次同步：{0}分钟前" },
     title: { en: "Continuous Sync (Capture)", zh: "持续同步（抓包）" },
     description: {
-      en: "Automatically sync GGScanner inventory to its UID profile, or Default if no UID is available.",
-      zh: "自动同步 GGScanner 库存：有 UID 时更新对应档案，无 UID 时更新默认档案。",
+      en: "Sync to the matching UID. If it’s new, link the unbound Default profile if available. Scans without a UID update Default.",
+      zh: "自动同步至对应 UID 的账号。首次遇到新 UID 时，优先绑定未关联 UID 的默认账号。无 UID 时更新默认账号。",
     },
     connecting: { en: "Connecting to scanner…", zh: "正在连接扫描器…" },
     waiting: {
@@ -2446,6 +2446,12 @@ export const i18nUiData = {
     passChance: { en: "Pass chance", zh: "达标概率" },
   },
   configure: {
+    minBuilds: { en: "Minimum enabled builds", zh: "最少开启配装数" },
+    clearMinBuilds: { en: "Remove build count filter", zh: "取消配装数量筛选" },
+    noBuildMatches: {
+      en: "Try lowering the minimum number of enabled builds in Filters.",
+      zh: "试试在筛选中调低最少开启配装数。",
+    },
     noChars: { en: "No characters found", zh: "没有找到角色" },
     noCharsDesc: {
       en: "Try adjusting your filters to see more characters",
@@ -3018,6 +3024,11 @@ export const i18nUiData = {
     title: { en: "Calculation Limitations", zh: "计算限制" },
   },
   triage: {
+    capacityWarning: {
+      en: "Enabled builds for owned characters would need {target} artifacts including reserves, over the {limit} limit. Disable builds you rarely use.",
+      zh: "已拥有角色当前开启的配装加上需求余量，预计需保留 {target} 件圣遗物，超过背包上限 {limit} 件。建议关闭不常用的配装。",
+    },
+    reviewBuilds: { en: "Review builds", zh: "检查配装" },
     tabLabel: { en: "Artifact Triage", zh: "锁定助手" },
     title: { en: "Artifact Triage Helper", zh: "圣遗物锁定助手" },
     subtitle: {

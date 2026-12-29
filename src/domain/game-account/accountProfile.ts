@@ -1,6 +1,14 @@
+import { profileLabel } from "./profilePolicy";
 import type { AccountProfileId } from "./types";
 
 export const DEFAULT_ACCOUNT_PROFILE_ID: AccountProfileId = 0;
+
+/** Only the unbound profile may carry the localized Default label. */
+export function profileName(id: AccountProfileId, name: string): string {
+  return isDefaultAccountProfile(id)
+    ? name
+    : profileLabel({ uid: String(id) }, { customName: name });
+}
 
 export function isDefaultAccountProfile(id: AccountProfileId): boolean {
   return id === DEFAULT_ACCOUNT_PROFILE_ID;

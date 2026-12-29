@@ -7,7 +7,7 @@ import {
 } from "@/providers/scanner/companion/client";
 import { readGOODIdentity } from "@/providers/scanner/formats/goodIdentity";
 import { prepareContinuousImport } from "@/services/game-account/continuousImport";
-import { identifiedAccountName } from "@/services/game-account/goodIdentity";
+import { resolveIdentifiedImportTarget } from "@/services/game-account/importRouting";
 import { applyAccountImport } from "@/stores/applyAccountImport";
 import { useAccountStore } from "@/stores/useAccountStore";
 
@@ -76,10 +76,15 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
         };
         const identity = readGOODIdentity(snapshot.data);
         const accounts = useAccountStore.getState().accounts;
-        const profileId = identity
-          ? Number(identity.uid)
-          : DEFAULT_ACCOUNT_PROFILE_ID;
-        const account = accounts[profileId];
+        const target = identity
+          ? resolveIdentifiedImportTarget(accounts, identity)
+          : {
+              accountId: DEFAULT_ACCOUNT_PROFILE_ID,
+              name:
+                accounts[DEFAULT_ACCOUNT_PROFILE_ID]?.name ?? "Default Account",
+            };
+        const profileId = target.promoteToId ?? target.accountId;
+        const account = accounts[target.accountId];
         const content = JSON.stringify(snapshot.data);
         if (
           imported?.profileId !== profileId ||
@@ -93,13 +98,10 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
           };
           const result = prepareContinuousImport(snapshot.data, existing);
           applyAccountImport({
-            accountId: profileId,
+            ...target,
             data: result.data,
             artifactIdMap: result.artifactIdMap,
             earnedAchievementIds: result.earnedAchievementIds,
-            name: identity
-              ? identifiedAccountName(account, identity)
-              : (account?.name ?? "Default Account"),
           });
           imported = {
             profileId,

@@ -2,6 +2,7 @@ import {
   DEFAULT_ACCOUNT_PROFILE_ID,
   legacyAccountProfileIdToNumber,
   legacyAccountProfileIdToNumberOrDefault,
+  profileName,
 } from "@/domain/game-account/accountProfile";
 import type {
   AccountProfileId,
@@ -155,6 +156,14 @@ export function migrateAccountStore(
   version: number
 ): PersistedAccountStore {
   const state = migrateAccountShape(persistedState, version);
+  // v9 and earlier copied Default onto UID profiles. v10 also allowed
+  // short/localized placeholders and could restore them from cloud shards.
+  // Two existing profiles can contain unrelated inventories. Repair labels only.
+  if (version < 11) {
+    for (const account of Object.values(state.accounts)) {
+      account.name = profileName(account.id, account.name);
+    }
+  }
   // v8 and earlier did not store per-substat roll counts. Their absence is
   // valid in v9; consumers infer counts from the values until a source provides them.
   if (version < 8) {
