@@ -1,8 +1,19 @@
 # Backup Data Model
 
-Last updated: 2026-11-07.
+Last updated: 2026-12-29.
 
 This document is the source of truth for cloud backup data schemas, browser storage scope, partition modeling, and restore boundaries. Auth, API behavior, and operational setup live in `docs/account-system.md`.
+
+## Local team compatibility
+
+The April 29, 2026 release introduced team store v17. On startup, a flat
+`team-builder-storage` record from before v17 pauses the app with team
+persistence disabled. Users can download the original JSON for manual recovery.
+This file is a raw storage record, separate from public team exports. Closing
+the tab leaves it intact. Explicit acknowledgment removes only that key after
+checking that the original value still matches. A changed value requires
+another review. Version 17 and newer retain their migrations. Cloud partition
+versions and file imports have their own compatibility rules.
 
 ## Model Summary
 
@@ -81,7 +92,7 @@ These localStorage values are intentionally not backed up:
 | `enable-beta` | Local beta-content toggle. |
 | `score-v1-300-announced` | Local announcement dismissal flag. |
 | `gg_last_local_uid` | Import form convenience value. |
-| `gg_hoyolab_ltuid_v2`, `gg_hoyolab_ltmid_v2`, `gg_hoyolab_ltoken_v2`, and legacy `gg_hoyolab_*_ltuid` / `gg_hoyolab_*_ltoken` / `gg_hoyolab_cn_account_id` / `gg_hoyolab_cn_cookie_token` keys | HoYoLAB / 米游社 credential cookie inputs. These must not be copied into cloud backup. |
+| `gg_hoyolab_ltuid_v2`, `gg_hoyolab_ltmid_v2`, `gg_hoyolab_ltoken_v2`, and legacy `gg_hoyolab_*_ltuid` / `gg_hoyolab_*_ltoken` / `gg_hoyolab_cn_account_id` / `gg_hoyolab_cn_cookie_token` keys | Former HoYoLAB / 米游社 inputs. Startup removes these specific keys. New imports keep credentials in memory and exclude them from backups. |
 | analyzer/recommendation/pupgrade caches | In-memory or derived local caches; recomputable. |
 | buff overrides | Session-only calculator state. |
 

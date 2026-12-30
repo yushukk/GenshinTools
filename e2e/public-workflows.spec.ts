@@ -295,6 +295,37 @@ test("@visual production chunks and nine themes render across responsive routes"
   expect(errors).toEqual([]);
 });
 
+test("a transient entry module failure recovers the same deep link", async ({
+  page,
+}) => {
+  const path = "/account-data/inventory?view=items#inventory";
+  let requests = 0;
+  await page.route(/\/assets\/index-[\w-]+\.js$/, (route) => {
+    if (++requests === 1) return route.fulfill({ status: 404 });
+    return route.continue();
+  });
+  await page.goto(path);
+  await dismissInitialBuildPrompt(page);
+  await expect(page.getByRole("main").first()).toBeVisible();
+  await expect(page).toHaveURL(path);
+  expect(requests).toBe(2);
+});
+
+test("a missing entry module stops after one retry and offers manual reload", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route(/\/assets\/index-[\w-]+\.js$/, (route) => {
+    requests++;
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Reload/ })).toBeVisible({
+    timeout: 12000,
+  });
+  expect(requests).toBe(2);
+});
+
 test("production routes load without bundle errors", async ({ page }) => {
   const errors = bundleErrors(page);
   for (const route of [
@@ -581,5 +612,72 @@ test("game reference catalogs stay out of home and load on their own routes", as
   ).toBe(false);
   await page.goto("/archive/weapons");
   await expect(page.getByRole("main").first()).toContainText("Aquila Favonia");
+  expect(errors).toEqual([]);
+});
+
+test("retired flat teams wait for explicit deletion and offer a raw download", async ({
+  page,
+}) => {
+  const key = "team-builder-storage";
+  const raw = JSON.stringify({
+    state: {
+      teams: [
+        {
+          id: "test",
+          name: "Saved team",
+          characters: ["hu_tao", null, null, null],
+        },
+      ],
+    },
+    version: 16,
+  });
+  await page.addInitScript(
+    ({ key, raw }) => {
+      if (!localStorage.getItem("untouched")) {
+        localStorage.setItem(key, raw);
+        localStorage.setItem("untouched", "yes");
+      }
+    },
+    { key, raw }
+  );
+  await page.goto("/");
+  const prompt = page.getByRole("dialog", { name: "Older saved teams" });
+  await expect(prompt).toBeVisible();
+  await page.reload();
+  await expect(prompt).toBeVisible();
+  const saving = page.waitForEvent("download");
+  await prompt.getByRole("button", { name: /Download raw/ }).click();
+  const download = await saving;
+  const stream = await download.createReadStream();
+  let text = "";
+  for await (const part of stream) text += part;
+  expect(text).toBe(raw);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(raw);
+  await prompt.getByRole("button", { name: /Delete old teams/ }).click();
+  await expect(page.getByRole("main").first()).toBeVisible();
+  await expect(prompt).toHaveCount(0);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).not.toBe(
+    raw
+  );
+  expect(await page.evaluate(() => localStorage.getItem("untouched"))).toBe(
+    "yes"
+  );
+});
+
+test("production routes work without import map support", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/account-data/inventory", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    expect(html).toContain('<script type="importmap">');
+    await route.fulfill({
+      response,
+      body: html.replace(/<script type="importmap">[^<]*<\/script>/, ""),
+    });
+  });
+  await page.goto("/account-data/inventory");
+  await dismissInitialBuildPrompt(page);
+  await expect(page.getByRole("main").first()).toBeVisible();
   expect(errors).toEqual([]);
 });

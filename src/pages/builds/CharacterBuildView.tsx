@@ -259,8 +259,24 @@ export function CharacterBuildView({
             <p className="text-muted-foreground">
               {minBuilds
                 ? t.ui("configure.noBuildMatches")
-                : t.ui("configure.noCharsDesc")}
+                : filters.ownedOnly
+                  ? t.ui("configure.ownedHint")
+                  : t.ui("configure.noCharsDesc")}
             </p>
+            {filters.ownedOnly && (
+              <Button
+                variant="outline"
+                className="mt-3"
+                onClick={() =>
+                  setCheckboxFilters((current) => ({
+                    ...current,
+                    ownedOnly: false,
+                  }))
+                }
+              >
+                {t.ui("configure.disableOwned")}
+              </Button>
+            )}
           </div>
         </div>
       ) : (

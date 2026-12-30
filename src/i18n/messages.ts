@@ -229,8 +229,8 @@ export const i18nUiData = {
     },
     stepTwoTitle: { en: "Capture or scan your account", zh: "抓包或扫描账号" },
     stepTwoBody: {
-      en: "Choose Genshin Impact. Start capture before entering the game, or use OCR scanning with the Chinese game client at 16:9.",
-      zh: "选择原神。进入游戏前开始抓包；也可使用中文客户端，在 16:9 画面下扫图。",
+      en: "Choose Genshin Impact and start capture before login. Bilibili and cloud play do not support capture. Try Scanner → OCR with a detectable 16:9 Simplified Chinese game window. OCR takes longer.",
+      zh: "选择原神，登录前开始抓包。B 服、云原神不支持抓包，可尝试「扫描器」OCR 扫图，需能识别 16:9 简体中文游戏窗口，耗时较长。",
     },
     stepThreeTitle: {
       en: "Bring your data into GGArtifact",
@@ -264,6 +264,23 @@ export const i18nUiData = {
     clearAccountData: { en: "Clear Account Data", zh: "清除账号数据" },
     clearBuilds: { en: "Clear Builds", zh: "清除配装" },
     clearTeams: { en: "Clear Teams", zh: "清除队伍" },
+    retiredTeamsTitle: { en: "Older saved teams", zh: "旧版队伍数据" },
+    retiredTeamsBody: {
+      en: "This browser has teams saved in a format from before April 29, 2026. The app can no longer open that format. Save a raw copy for manual recovery before starting fresh. Only the old teams and their settings on this device will be removed. Other data and cloud backups will stay intact.",
+      zh: "此浏览器保存的队伍使用了 2026 年 4 月 29 日之前的旧格式，当前版本已无法读取。建议先下载原始数据，以便手动恢复。重新开始只会清除此设备上的旧版队伍和队伍设置，不影响其他数据和云端备份。",
+    },
+    retiredTeamsDownload: {
+      en: "Download raw team data",
+      zh: "下载队伍原始数据",
+    },
+    retiredTeamsConfirm: {
+      en: "I understand. Delete old teams and continue",
+      zh: "我已了解，删除旧版队伍并继续",
+    },
+    retiredTeamsChanged: {
+      en: "The data changed or storage is unavailable. Reload to review it again.",
+      zh: "数据已变化或浏览器存储不可用，请刷新后重新查看。",
+    },
     clearTierList: { en: "Clear Tier List", zh: "清除排行" },
     active: { en: "Active", zh: "使用中" },
     none: { en: "None", zh: "无" },
@@ -826,8 +843,8 @@ export const i18nUiData = {
       zh: "请先填写 HoYoLAB / 米游社 Cookie 字段。",
     },
     hoyolabPrivacyNote: {
-      en: "Cookie values are stored locally in your browser and only sent to our proxy to sign the request. Never persisted server-side.",
-      zh: "Cookie 值仅保存在你的浏览器本地，仅在签名请求时发送到我们的代理服务，服务端不会存储。",
+      en: "Cookie values are used only for this import and are never saved by the site.",
+      zh: "Cookie 仅用于本次导入，网站不会保存。",
     },
     hoyolabGuideTitle: {
       en: "How to get HoYoLAB / 米游社 cookie values",
@@ -1021,6 +1038,10 @@ export const i18nUiData = {
       en: "(note: 1-2* weapons are not supported)",
       zh: "（注：暂不支持 1-2 星武器）",
     },
+    invalidArtifactNote: {
+      en: "Skipped invalid artifacts. Check the slot, main stat and substat decimal points in the source file.",
+      zh: "已跳过异常圣遗物，请核对原文件中的部位、主词条和副词条小数点。",
+    },
     artifactImportUnsupportedNote: {
       en: "(note: 1-3* and unpopular 4* artifacts are not supported)",
       zh: "（注：暂不支持 1-3 星和冷门 4 星圣遗物）",
@@ -1047,6 +1068,10 @@ export const i18nUiData = {
     upgrade: { en: "After", zh: "之后" },
     empty: { en: "Empty", zh: "空" },
     weaponDetails: { en: "Weapon Details", zh: "武器详情" },
+    rollCurrent: { en: "Current", zh: "当前值" },
+    rollInitial: { en: "Initial", zh: "初始值" },
+    rollGain: { en: "Total gain", zh: "强化合计" },
+    rollUpgrades: { en: "Upgrades", zh: "强化次数" },
     artifactDetails: { en: "Artifact Details", zh: "圣遗物详情" },
     totalRolls: { en: "{0} total rolls", zh: "{0} 总词条数" },
     twoPiece: { en: "2-Piece", zh: "2件套" },
@@ -2453,6 +2478,11 @@ export const i18nUiData = {
       zh: "试试在筛选中调低最少开启配装数。",
     },
     noChars: { en: "No characters found", zh: "没有找到角色" },
+    ownedHint: {
+      en: "Only characters from the imported account are shown. Import updated data or turn off the ownership filter.",
+      zh: "当前只显示已导入账号中的角色。新获得的角色请重新导入账号数据，或关闭「仅已拥有」。",
+    },
+    disableOwned: { en: "Include unowned characters", zh: "关闭「仅已拥有」" },
     noCharsDesc: {
       en: "Try adjusting your filters to see more characters",
       zh: "尝试调整您的过滤条件以查看更多角色",
@@ -3456,11 +3486,31 @@ export const i18nUiData = {
       en: "Waiting for game interaction...",
       zh: "等待游戏交互...",
     },
+    verifyingLocks: {
+      en: "Waiting for continuous sync to confirm artifact locks...",
+      zh: "等待持续同步确认圣遗物锁定状态…",
+    },
     completed: {
       en: "{0} artifacts processed",
       zh: "已处理 {0} 个圣遗物",
     },
-    applied: { en: "Applied", zh: "已成功" },
+    incomplete: {
+      en: "Request incomplete · {0} of {1} confirmed",
+      zh: "请求未完成 · 已确认 {0} / {1} 件",
+    },
+    checkLog: {
+      en: "Check the scanner log and verify the inventory in game before retrying.",
+      zh: "请查看扫描器日志，核对游戏内背包后再重试。",
+    },
+    verifyLocks: {
+      en: "Check locks in game before dismantling. Unlocked artifacts may still be worth keeping.",
+      zh: "分解前请在游戏里逐件核对锁定状态，未锁定的圣遗物也可能需要保留。",
+    },
+    pollingFailed: {
+      en: "Lost contact with the scanner. The task may still be running. Check the scanner before retrying.",
+      zh: "与扫描器失去连接，任务可能仍在运行。请先在扫描器中确认结果，避免重复提交。",
+    },
+    applied: { en: "Applied", zh: "已更改" },
     alreadyCorrect: { en: "Already correct", zh: "已正确" },
     notFound: { en: "Not found", zh: "未找到" },
     errors: { en: "Errors", zh: "错误" },
@@ -3542,8 +3592,8 @@ export const i18nUiData = {
       zh: "{0}个已为正确状态 — 已更新本地数据",
     },
     errorInfo: {
-      en: "{0} failed — unchanged",
-      zh: "{0}个失败 — 未更改",
+      en: "{0} unconfirmed. Verify the result in game.",
+      zh: "{0} 件未确认，请在游戏内核对结果。",
     },
     errorCors: {
       en: "Server is running but the browser is blocking the connection.",

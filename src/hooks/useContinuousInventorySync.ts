@@ -8,6 +8,10 @@ import {
 import { readGOODIdentity } from "@/providers/scanner/formats/goodIdentity";
 import { prepareContinuousImport } from "@/services/game-account/continuousImport";
 import { resolveIdentifiedImportTarget } from "@/services/game-account/importRouting";
+import {
+  isManagerUpdate,
+  rememberContinuousImport,
+} from "@/services/scanner/storeSync";
 import { applyAccountImport } from "@/stores/applyAccountImport";
 import { useAccountStore } from "@/stores/useAccountStore";
 
@@ -50,6 +54,8 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
     let timer: ReturnType<typeof setTimeout>;
     let latestRevision: { sessionId: string; revision: number } | null = null;
     let imported: {
+      sessionId: string;
+      revision: number;
       profileId: number;
       content: string;
       data: AccountData | undefined;
@@ -89,7 +95,13 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
         if (
           imported?.profileId !== profileId ||
           imported.content !== content ||
-          imported.data !== account?.data
+          (imported.data !== account?.data &&
+            !(
+              account &&
+              isManagerUpdate(account.data) &&
+              imported.sessionId === snapshot.sessionId &&
+              imported.revision === snapshot.revision
+            ))
         ) {
           const existing = account?.data ?? {
             characters: [],
@@ -103,10 +115,14 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
             artifactIdMap: result.artifactIdMap,
             earnedAchievementIds: result.earnedAchievementIds,
           });
+          const current = useAccountStore.getState().accounts[profileId];
+          rememberContinuousImport(account, current, port, snapshot);
           imported = {
+            sessionId: snapshot.sessionId,
+            revision: snapshot.revision,
             profileId,
             content,
-            data: useAccountStore.getState().accounts[profileId]?.data,
+            data: current.data,
           };
           setState((previous) => ({
             ...previous,
@@ -118,7 +134,9 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
             targetProfileId: profileId,
             routing: identity ? "uid" : "default",
           }));
-        } else
+        } else {
+          imported.sessionId = snapshot.sessionId;
+          imported.revision = snapshot.revision;
           setState((previous) => ({
             ...previous,
             status: "synced",
@@ -128,6 +146,7 @@ export function useContinuousInventorySync(enabled: boolean, port: number) {
             targetProfileId: profileId,
             routing: identity ? "uid" : "default",
           }));
+        }
       } catch (error) {
         if (disposed) return;
         let status: ContinuousStatus = "disconnected";

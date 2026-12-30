@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useArtifactManagerJob } from "@/hooks/useArtifactManagerJob";
 import { useContinuousInventorySync } from "@/hooks/useContinuousInventorySync";
 import type { ContinuousSnapshot } from "@/providers/scanner/companion/client";
@@ -149,6 +149,18 @@ it.each(["manage", "equip"] as const)(
   }
 );
 
+it("stops polling after repeated disconnects without resubmitting or updating locks", async () => {
+  const { job, submit } = startProfileJob("manage");
+  await act(submit);
+  const before = useAccountStore.getState().accounts;
+  scannerFetch.mockReset().mockRejectedValue(new TypeError("offline"));
+  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  expect(scannerFetch).toHaveBeenCalledTimes(3);
+  expect(job.result.current.phase.type).toBe("disconnected");
+  expect(useAccountStore.getState().accounts).toBe(before);
+  scannerFetch.mockReset();
+});
+
 it("stops without requesting results when the scanner switches jobs", async () => {
   const { job, submit } = startProfileJob("manage");
   await act(submit);
@@ -272,6 +284,157 @@ it("does not rewrite the account when no equip succeeded", async () => {
   expect(useAccountStore.getState().accounts[0]).toBe(before);
 });
 
+describe("triage during continuous sync", () => {
+  const flower = toGOODArtifact(createArtifactData());
+  const plume = toGOODArtifact(
+    createArtifactData({ slotKey: "plume", mainStatKey: "atk", lock: true }),
+    "amber"
+  );
+  const locked = { ...flower, lock: true };
+  const unlocked = { ...plume, lock: false };
+  const profile = () => useAccountStore.getState().accounts[123456789];
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  async function start() {
+    const snapshot: ContinuousSnapshot = {
+      sessionId: "scanner",
+      revision: 1,
+      updatedAt: Date.now(),
+      data: {
+        format: "GOOD",
+        version: 3,
+        source: "GGScanner",
+        metadata: { uid: "123456789" },
+        characters: [
+          { key: "Amber", level: 80, ascension: 5, constellation: 0 },
+        ],
+        weapons: [],
+        artifacts: [flower, plume],
+      },
+    };
+    const result: ResultResponse = {
+      summary: {
+        total: 2,
+        success: 1,
+        already_correct: 1,
+        not_found: 0,
+        errors: 0,
+        aborted: 0,
+      },
+      results: [
+        { id: "lock:0", status: "success" },
+        { id: "unlock:0", status: "already_correct" },
+      ],
+    };
+    const status = { state: "running", jobId: "job", summary: result.summary };
+    scannerFetch.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/continuous") return Response.json(snapshot);
+      if (path === "/status") return Response.json(status);
+      if (path === "/result") return Response.json(result);
+      return Response.json({ jobId: "job", total: 2 });
+    });
+    renderHook(() => useContinuousInventorySync(true, 8765));
+    await tick(0);
+    const { data } = profile();
+    const payload = buildTriageInstructions(
+      [data.extraArtifacts[0]],
+      [data.characters[0].artifacts.plume!]
+    );
+    const job = renderHook(() => useArtifactManagerJob());
+    await act(() => job.result.current.submit({ type: "manage", payload }));
+    const publish = (artifacts: ContinuousSnapshot["data"]["artifacts"]) => {
+      snapshot.revision++;
+      snapshot.data.artifacts = artifacts;
+    };
+    const finish = async () => {
+      await tick(3000);
+      status.state = "completed";
+      await tick(1000);
+    };
+    return { job, status, snapshot, publish, finish, result };
+  }
+
+  it("keeps the newer inventory when both lock states match after IDs swap", async () => {
+    const { job, publish, finish, result } = await start();
+    publish([unlocked, locked]);
+    await finish();
+    expect(job.result.current.phase).toMatchObject({
+      type: "completed",
+      result,
+      snapshot: null,
+    });
+    expect(profile().data.extraArtifacts[0]).toMatchObject({
+      id: "artifact-1",
+      lock: true,
+    });
+    expect(profile().data.characters[0].artifacts.plume).toMatchObject({
+      id: "artifact-0",
+      lock: false,
+    });
+    expect(
+      scannerFetch.mock.calls.some(([url]) =>
+        String(url).includes("/artifacts?")
+      )
+    ).toBe(false);
+  });
+
+  it("waits for the remaining lock change without replaying the job", async () => {
+    const { job, publish, finish } = await start();
+    publish([plume, locked]);
+    await finish();
+    expect(job.result.current.phase.type).toBe("syncing");
+    expect(profile().data.characters[0].artifacts.plume?.lock).toBe(true);
+    publish([unlocked, locked]);
+    await tick(2000);
+    expect(job.result.current.phase.type).toBe("completed");
+    expect(
+      scannerFetch.mock.calls.filter(([url]) =>
+        String(url).includes("/result?")
+      )
+    ).toHaveLength(1);
+  });
+
+  it("warns after two more polls if the lock state still disagrees", async () => {
+    const { job, publish, finish } = await start();
+    publish([plume, locked]);
+    await finish();
+    const synced = profile();
+    await tick(5000);
+    expect(job.result.current.phase.type).toBe("syncing");
+    await tick(1000);
+    expect(job.result.current.phase.type).toBe("stale");
+    expect(profile()).toBe(synced);
+  });
+
+  it.each(["missing", "duplicate", "new session", "manual import"] as const)(
+    "keeps the warning for a %s even when other locks match",
+    async (reason) => {
+      const { job, snapshot, publish, finish } = await start();
+      if (reason === "new session") snapshot.sessionId = "other";
+      if (reason === "manual import") {
+        useAccountStore.getState().addOrUpdateAccount(profile().id, {
+          data: structuredClone(profile().data),
+        });
+      }
+      publish([unlocked, locked]);
+      if (reason === "missing") publish([unlocked]);
+      if (reason === "duplicate") publish([unlocked, locked, flower]);
+      await finish();
+      expect(job.result.current.phase.type).toBe("stale");
+    }
+  );
+
+  it("rejects a replacement job while waiting for confirmation", async () => {
+    const { job, status, publish, finish } = await start();
+    publish([plume, locked]);
+    await finish();
+    status.jobId = "other";
+    await tick(1000);
+    expect(job.result.current.phase.type).toBe("stale");
+  });
+});
+
 it("applies a partial equip job while an older continuous revision is in flight", async () => {
   const keys = ["Amber", "Barbara", "Collei"];
   const baseline: ContinuousSnapshot = {
@@ -358,6 +521,11 @@ it("applies a partial equip job while an older continuous revision is in flight"
   expect(sync.result.current.isRequesting).toBe(false);
   expect(account()).toBe(afterEquip);
 
+  // Polls usually repeat the last revision until the next inventory event.
+  scannerFetch.mockResolvedValueOnce(Response.json(baseline));
+  await act(async () => vi.advanceTimersToNextTimerAsync());
+  expect(account()).toBe(afterEquip);
+
   scannerFetch.mockResolvedValueOnce(
     Response.json({
       ...baseline,
@@ -367,4 +535,38 @@ it("applies a partial equip job while an older continuous revision is in flight"
   );
   await act(async () => vi.advanceTimersToNextTimerAsync());
   expect(account().characters.map((ch) => ch.artifacts)).toEqual([{}, {}, {}]);
+});
+
+it("never retries a failed local application as a scanner read", async () => {
+  const { job, submit } = startProfileJob("manage");
+  await act(submit);
+  const before = useAccountStore.getState().accounts;
+  const apply = vi
+    .spyOn(useAccountStore.getState(), "addOrUpdateAccount")
+    .mockImplementation(() => {
+      throw new Error("local failure");
+    });
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(10000));
+    expect(apply).toHaveBeenCalledTimes(1);
+  } finally {
+    apply.mockRestore();
+  }
+  expect(job.result.current.phase.type).toBe("stale");
+  expect(useAccountStore.getState().accounts).toBe(before);
+});
+
+it("rejects an explicitly mismatched result before touching the account", async () => {
+  const { job, submit } = startProfileJob("manage");
+  await act(submit);
+  const before = useAccountStore.getState().accounts;
+  scannerFetch
+    .mockReset()
+    .mockResolvedValueOnce(Response.json({ state: "completed", jobId: "job" }))
+    .mockResolvedValueOnce(
+      Response.json({ jobId: "other", results: [], summary: {} })
+    );
+  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  expect(job.result.current.phase.type).toBe("stale");
+  expect(useAccountStore.getState().accounts).toBe(before);
 });

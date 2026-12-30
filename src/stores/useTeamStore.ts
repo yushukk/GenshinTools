@@ -36,6 +36,7 @@ import { migrateCharacterBuffTriggerConfigs } from "./migration/characterBuffTri
 import { migratePreview7253Configs } from "./migration/preview7253";
 import { migrateRadianceSetupConfigs } from "./migration/radianceOptions";
 import { migrateReleasedTeamWeapons } from "./migration/releasedWeaponIds";
+import { retiredTeams, TEAM_KEY } from "./migration/retiredTeams";
 import { mergeTeamStore, migrateTeamStore } from "./migration/team";
 import { charSortKey, encodeTeamId } from "./teamCompCodec";
 import { useTeamResultCacheStore } from "./useTeamResultCacheStore";
@@ -482,8 +483,18 @@ export const useTeamStore = create<TeamState>()(
       },
     })),
     {
-      name: "team-builder-storage",
-      version: 29,
+      name: TEAM_KEY,
+      // Disable both hydration and writes while the user reviews the old record.
+      ...(retiredTeams
+        ? {
+            storage: {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            },
+          }
+        : {}),
+      version: 30,
       migrate: migrateTeamStore,
       partialize: (state) =>
         ({
